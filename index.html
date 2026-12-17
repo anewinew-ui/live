@@ -142,6 +142,7 @@
         <p id="desc" class="desc">현재 열려 있는 3D 해변 서버를 확인하고 있습니다.<br>잠시만 기다려 주세요.</p>
         <div class="actions">
             <a id="enter-btn" href="#" class="btn btn-primary hidden">🏖️ 지금 해변 입장하기</a>
+            <a id="direct-btn" href="#" class="btn btn-ghost hidden">🔗 최신 해변 주소로 직접 열기</a>
             <button id="retry-btn" type="button" onclick="checkLiveAndRedirect(true)" class="btn btn-ghost hidden">🔄 다시 연결 확인</button>
             <a id="yt-btn" href="https://www.youtube.com/@bureez_island/live" target="_blank" rel="noopener noreferrer" class="btn btn-yt">🔴 YouTube @bureez_island 보러가기 ↗</a>
         </div>
@@ -151,9 +152,11 @@
     <script>
         const RAW_LIVE_JSON = 'https://raw.githubusercontent.com/anewinew-ui/live/main/live.json';
         const LOCAL_LIVE_JSON = './live.json';
+        const API_LIVE_JSON = 'https://api.github.com/repos/anewinew-ui/live/contents/live.json';
         let autoRecheckTimer = null;
+        let lastApiFetchAt = 0;
 
-        async function fetchJsonWithTimeout(url, timeoutMs = 4500) {
+        async function fetchJsonWithTimeout(url, timeoutMs = 5000) {
             const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
             try {
@@ -167,34 +170,97 @@
             }
         }
 
+        function decodeBase64Utf8(b64) {
+            const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            if (typeof TextDecoder !== 'undefined') return new TextDecoder('utf-8').decode(bytes);
+            return bin;
+        }
+
+        async function fetchApiLiveJson(timeoutMs = 5000) {
+            const payload = await fetchJsonWithTimeout(API_LIVE_JSON, timeoutMs);
+            if (!payload || !payload.content) return null;
+            try {
+                return JSON.parse(decodeBase64Utf8(payload.content));
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function normalizeLiveInfo(info) {
+            if (!info || typeof info !== 'object') return null;
+            const url = typeof info.url === 'string' ? info.url.trim().replace(/\/+$/, '') : '';
+            if (!/^https:\/\/[a-z0-9.-]+/i.test(url)) return null;
+            return {
+                url,
+                updatedAt: Number(info.updatedAt) || 0,
+                youtubeUrl: typeof info.youtubeUrl === 'string' ? info.youtubeUrl.trim() : ''
+            };
+        }
+
         async function probeTunnelLive(baseUrl) {
             const clean = String(baseUrl || '').replace(/\/+$/, '');
             if (!/^https:\/\/[a-z0-9.-]+/i.test(clean)) return false;
-            const data = await fetchJsonWithTimeout(`${clean}/api/ping?t=${Date.now()}`, 4500);
+            const data = await fetchJsonWithTimeout(`${clean}/api/ping?t=${Date.now()}`, 6500);
             return Boolean(data && data.ok);
         }
 
-        function setOfflineUI(youtubeUrl) {
+        function formatElapsedKo(updatedAt) {
+            if (!updatedAt) return '';
+            const diffSec = Math.max(0, Math.floor((Date.now() - updatedAt) / 1000));
+            if (diffSec < 60) return '방금 전';
+            if (diffSec < 3600) return `${Math.floor(diffSec / 60)}분 전`;
+            if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}시간 전`;
+            return `${Math.floor(diffSec / 86400)}일 전`;
+        }
+
+        function setOfflineUI(youtubeUrl, latestCandidate = null) {
             const dot = document.getElementById('status-dot');
             const spinner = document.getElementById('spinner');
             const title = document.getElementById('title');
             const desc = document.getElementById('desc');
             const enterBtn = document.getElementById('enter-btn');
+            const directBtn = document.getElementById('direct-btn');
             const retryBtn = document.getElementById('retry-btn');
             const ytBtn = document.getElementById('yt-btn');
             const sub = document.getElementById('sub-note');
+
+            const ageMs = (latestCandidate && latestCandidate.updatedAt)
+                ? Math.max(0, Date.now() - latestCandidate.updatedAt)
+                : Infinity;
+            const isJustStarted = Boolean(latestCandidate && ageMs < 3 * 60 * 1000);
+            const showDirectTry = Boolean(latestCandidate && ageMs < 15 * 60 * 1000);
+            const recheckMs = isJustStarted ? 6000 : 10000;
 
             dot.classList.add('offline');
             spinner.classList.add('hidden');
             enterBtn.classList.add('hidden');
             retryBtn.classList.remove('hidden');
-            title.textContent = '🌙 현재 해변 방송 준비 중이에요';
-            desc.innerHTML = '방송이 시작되면 12초마다 자동으로 연결됩니다.<br>잠시 후 다시 확인하거나 유튜브 채널에서 방송 상태를 확인해 보세요!';
+
+            if (showDirectTry) {
+                const search = window.location.search || '';
+                directBtn.href = `${latestCandidate.url}/${search}`;
+                directBtn.classList.remove('hidden');
+            } else {
+                directBtn.classList.add('hidden');
+            }
+
+            if (isJustStarted) {
+                title.textContent = '⏳ 방송 서버를 막 켜는 중이에요';
+                desc.innerHTML = '새 해변 주소가 방금 등록되어 연결을 준비 중입니다.<br>6초마다 자동으로 다시 확인하며, 아래 버튼으로 바로 접속을 시도할 수도 있어요.';
+            } else {
+                title.textContent = '🌙 현재 해변 방송 준비 중이에요';
+                desc.innerHTML = '방송이 시작되면 10초마다 자동으로 연결됩니다.<br>잠시 후 다시 확인하거나 유튜브 채널에서 방송 상태를 확인해 보세요!';
+            }
             if (youtubeUrl) ytBtn.href = youtubeUrl;
-            sub.textContent = '방송이 켜지면 이 화면에서 자동으로 해변에 입장합니다.';
+            const elapsedLabel = latestCandidate && latestCandidate.updatedAt
+                ? `최근 서버 갱신: ${formatElapsedKo(latestCandidate.updatedAt)} · `
+                : '';
+            sub.textContent = `${elapsedLabel}방송이 켜지면 이 화면에서 자동으로 해변에 입장합니다.`;
 
             if (autoRecheckTimer) clearTimeout(autoRecheckTimer);
-            autoRecheckTimer = setTimeout(() => checkLiveAndRedirect(false), 12000);
+            autoRecheckTimer = setTimeout(() => checkLiveAndRedirect(false), recheckMs);
         }
 
         async function checkLiveAndRedirect(isManual = false) {
@@ -203,7 +269,7 @@
             const spinner = document.getElementById('spinner');
             const title = document.getElementById('title');
             const desc = document.getElementById('desc');
-            const enterBtn = document.getElementById('enter-btn');
+            const directBtn = document.getElementById('direct-btn');
             const retryBtn = document.getElementById('retry-btn');
             const ytBtn = document.getElementById('yt-btn');
 
@@ -211,47 +277,84 @@
                 dot.classList.remove('offline');
                 spinner.classList.remove('hidden');
                 retryBtn.classList.add('hidden');
+                directBtn.classList.add('hidden');
                 title.textContent = '🏖️ 해변 서버 다시 확인 중...';
                 desc.innerHTML = '최신 방송 주소를 불러오고 있습니다.';
             }
 
             const ts = Date.now();
-            // Prefer raw.githubusercontent.com (updates within ~5s after git push), fall back to ./live.json
-            let info = await fetchJsonWithTimeout(`${RAW_LIVE_JSON}?t=${ts}`, 4000);
-            if (!info || !info.url) {
-                info = await fetchJsonWithTimeout(`${LOCAL_LIVE_JSON}?t=${ts}`, 4000);
-            }
-            const ytUrl = (info && info.youtubeUrl) ? info.youtubeUrl : 'https://www.youtube.com/@bureez_island/live';
-            ytBtn.href = ytUrl;
+            // Fetch both raw.githubusercontent.com and GitHub Pages ./live.json in parallel,
+            // then sort by newest updatedAt first so a 5-min Fastly cache never blocks a newer deploy.
+            const [rawRes, localRes] = await Promise.all([
+                fetchJsonWithTimeout(`${RAW_LIVE_JSON}?t=${ts}`, 4500),
+                fetchJsonWithTimeout(`${LOCAL_LIVE_JSON}?t=${ts}`, 4500)
+            ]);
 
-            const candidateUrl = info && typeof info.url === 'string' ? info.url.trim().replace(/\/+$/, '') : '';
-            if (!candidateUrl) {
-                setOfflineUI(ytUrl);
-                return;
-            }
-
-            const isAlive = await probeTunnelLive(candidateUrl);
-            if (!isAlive) {
-                const localInfo = await fetchJsonWithTimeout(`${LOCAL_LIVE_JSON}?t=${Date.now()}`, 3500);
-                const altUrl = localInfo && typeof localInfo.url === 'string' ? localInfo.url.trim().replace(/\/+$/, '') : '';
-                if (altUrl && altUrl !== candidateUrl && await probeTunnelLive(altUrl)) {
-                    enterNow(altUrl);
+            const candidates = [];
+            const seenUrls = new Set();
+            const addCandidate = (rawObj) => {
+                const norm = normalizeLiveInfo(rawObj);
+                if (!norm) return;
+                const existing = candidates.find((c) => c.url === norm.url);
+                if (existing) {
+                    if (norm.updatedAt > existing.updatedAt) existing.updatedAt = norm.updatedAt;
+                    if (!existing.youtubeUrl && norm.youtubeUrl) existing.youtubeUrl = norm.youtubeUrl;
                     return;
                 }
-                setOfflineUI(ytUrl);
-                return;
+                candidates.push(norm);
+            };
+            addCandidate(rawRes);
+            addCandidate(localRes);
+            candidates.sort((a, b) => b.updatedAt - a.updatedAt);
+
+            let ytUrl = (candidates[0] && candidates[0].youtubeUrl)
+                || (rawRes && rawRes.youtubeUrl)
+                || (localRes && localRes.youtubeUrl)
+                || 'https://www.youtube.com/@bureez_island/live';
+            ytBtn.href = ytUrl;
+
+            for (const cand of candidates) {
+                seenUrls.add(cand.url);
+                if (await probeTunnelLive(cand.url)) {
+                    enterNow(cand.url);
+                    return;
+                }
             }
-            enterNow(candidateUrl);
+
+            // Fallback to GitHub REST API (updates within ~1s of git push, bypassing 5-min raw CDN & 1-min Pages deploy delay).
+            // Throttled to once/60s during background polling to stay well under unauthenticated rate limits.
+            const now = Date.now();
+            if (isManual || lastApiFetchAt === 0 || (now - lastApiFetchAt >= 60000)) {
+                lastApiFetchAt = now;
+                const apiRes = await fetchApiLiveJson(5000);
+                const apiCand = normalizeLiveInfo(apiRes);
+                if (apiCand) {
+                    addCandidate(apiCand);
+                    candidates.sort((a, b) => b.updatedAt - a.updatedAt);
+                    if (apiCand.youtubeUrl) {
+                        ytUrl = apiCand.youtubeUrl;
+                        ytBtn.href = ytUrl;
+                    }
+                    if (!seenUrls.has(apiCand.url) && await probeTunnelLive(apiCand.url)) {
+                        enterNow(apiCand.url);
+                        return;
+                    }
+                }
+            }
+
+            setOfflineUI(ytUrl, candidates[0] || null);
         }
 
         function enterNow(targetUrl) {
             const title = document.getElementById('title');
             const desc = document.getElementById('desc');
             const enterBtn = document.getElementById('enter-btn');
+            const directBtn = document.getElementById('direct-btn');
             const search = window.location.search || '';
             const dest = `${targetUrl}/${search}`;
             title.textContent = '✨ 해변에 입장하는 중...';
             desc.innerHTML = '실시간 3D 해변으로 자동 이동합니다.<br>이동되지 않으면 아래 버튼을 눌러주세요.';
+            directBtn.classList.add('hidden');
             enterBtn.href = dest;
             enterBtn.classList.remove('hidden');
             window.location.replace(dest);
