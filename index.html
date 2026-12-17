@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>STAY STATION · 실시간 3D 해변 입장</title>
-    <meta name="description" content="실시간 유튜브 라이브 3D 해변 Stay Station으로 바로 입장하세요.">
+    <title>Bureez Island · 실시간 3D 해변 입장</title>
+    <meta name="description" content="실시간 유튜브 라이브 3D 해변 Bureez Island(부리즈섬)으로 바로 입장하세요.">
     <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -135,7 +135,7 @@
     <main class="card">
         <div class="badge">
             <span id="status-dot" class="dot"></span>
-            <span>STAY STATION LIVE BEACH</span>
+            <span>BUREEZ ISLAND LIVE BEACH</span>
         </div>
         <div id="spinner" class="spinner"></div>
         <h1 id="title">🏖️ 실시간 해변으로 연결 중...</h1>
@@ -143,7 +143,7 @@
         <div class="actions">
             <a id="enter-btn" href="#" class="btn btn-primary hidden">🏖️ 지금 해변 입장하기</a>
             <button id="retry-btn" type="button" onclick="checkLiveAndRedirect(true)" class="btn btn-ghost hidden">🔄 다시 연결 확인</button>
-            <a id="yt-btn" href="https://www.youtube.com/@stay_station_live/live" target="_blank" rel="noopener noreferrer" class="btn btn-yt">🔴 YouTube @stay_station_live 보러가기 ↗</a>
+            <a id="yt-btn" href="https://www.youtube.com/@bureez_island/live" target="_blank" rel="noopener noreferrer" class="btn btn-yt">🔴 YouTube @bureez_island 보러가기 ↗</a>
         </div>
         <div id="sub-note" class="sub">고정 입장 주소 · anewinew-ui.github.io/live</div>
     </main>
@@ -221,7 +221,7 @@
             if (!info || !info.url) {
                 info = await fetchJsonWithTimeout(`${LOCAL_LIVE_JSON}?t=${ts}`, 4000);
             }
-            const ytUrl = (info && info.youtubeUrl) ? info.youtubeUrl : 'https://www.youtube.com/@stay_station_live/live';
+            const ytUrl = (info && info.youtubeUrl) ? info.youtubeUrl : 'https://www.youtube.com/@bureez_island/live';
             ytBtn.href = ytUrl;
 
             const candidateUrl = info && typeof info.url === 'string' ? info.url.trim().replace(/\/+$/, '') : '';
