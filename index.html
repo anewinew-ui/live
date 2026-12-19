@@ -229,8 +229,8 @@
             const ageMs = (latestCandidate && latestCandidate.updatedAt)
                 ? Math.max(0, Date.now() - latestCandidate.updatedAt)
                 : Infinity;
-            const isJustStarted = Boolean(latestCandidate && ageMs < 3 * 60 * 1000);
-            const showDirectTry = Boolean(latestCandidate && ageMs < 15 * 60 * 1000);
+            const isJustStarted = Boolean(latestCandidate && ageMs < 10 * 60 * 1000);
+            const showDirectTry = Boolean(latestCandidate && ageMs < 20 * 60 * 1000);
             const recheckMs = isJustStarted ? 6000 : 10000;
 
             dot.classList.add('offline');
